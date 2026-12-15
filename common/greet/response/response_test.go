@@ -48,6 +48,7 @@ func TestResponseMasksInternalErrorDetails(t *testing.T) {
 		// 未被分类的底层错误也必须默认返回通用文案。
 		errors.New("READONLY You can't write against a read only replica."),
 		hex.InvalidByteError('z'),
+		errors.New("rpc error: code = Unknown desc = ErrCode:100001，ErrMsg:secret internal detail"),
 	}
 	for _, err := range cases {
 		recorder := httptest.NewRecorder()
@@ -75,6 +76,9 @@ func TestResponsePreservesExplicitBusinessErrors(t *testing.T) {
 		{errors.New("verify code failed"), "verify code failed"},
 		{errors.New("recruit setting version conflict"), "recruit setting version conflict"},
 		{errors.New("邮箱已被占用"), "邮箱已被占用"},
+		{errors.New("invalid objectId"), "invalid objectId"},
+		{errors.New("the provided hex string is not a valid ObjectID"), "invalid objectId"},
+		{errors.New("email or password is wrong"), "email or password is wrong"},
 		{errors.New("rpc error: code = Unknown desc = ErrCode:200002，ErrMsg:用户邮箱已经被注册"), "用户邮箱已经被注册"},
 	}
 	for _, tc := range cases {
@@ -102,5 +106,25 @@ func TestResponseKeepsCodeErrorMessage(t *testing.T) {
 	}
 	if body.Msg != "邮件发送繁忙，请稍后重试" {
 		t.Fatalf("unexpected error message: %q", body.Msg)
+	}
+}
+
+func TestWriteErrorMapsStatusAndMessage(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	WriteError(recorder, errors.New("permission denied"), http.StatusBadRequest)
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("business error should keep default status, got %d", recorder.Code)
+	}
+	if body := decodeBody(t, recorder); body.Msg != "permission denied" {
+		t.Fatalf("unexpected business error message: %q", body.Msg)
+	}
+
+	recorder = httptest.NewRecorder()
+	WriteError(recorder, errors.New("mongo: connection refused"), http.StatusBadRequest)
+	if recorder.Code != http.StatusInternalServerError {
+		t.Fatalf("internal error should be 500, got %d", recorder.Code)
+	}
+	if body := decodeBody(t, recorder); body.Msg != genericErrorMsg {
+		t.Fatalf("unexpected internal error message: %q", body.Msg)
 	}
 }

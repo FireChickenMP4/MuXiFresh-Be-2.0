@@ -21,7 +21,9 @@ const genericErrorMsg = "服务器开小差啦,稍后再来试一试"
 // allowedBusinessMessages 显式列出可以返回给前端的业务错误与稳定文案。
 // 未列出的错误默认返回 genericErrorMsg，新增业务提示时必须同步补充到这里。
 var allowedBusinessMessages = map[string]string{
-	"permission denied":                          "permission denied",
+	"permission denied": "permission denied",
+	"invalid objectId":  "invalid objectId",
+	"the provided hex string is not a valid ObjectID": "invalid objectId",
 	"invalid form id":                            "invalid form id",
 	"invalid rev":                                "invalid rev",
 	"invalid cycle":                              "invalid cycle",
@@ -65,6 +67,12 @@ var allowedBusinessMessages = map[string]string{
 	"未在报名时间内":                                    "未在报名时间内",
 	"用户信息缺失，报名失败":                                "用户信息缺失，报名失败",
 	"user not found":                             "user not found",
+	"email or password is wrong":                 "email or password is wrong",
+	"参数错误":                                       "参数错误",
+	"邮件发送繁忙，请稍后重试":                               "邮件发送繁忙，请稍后重试",
+	"验证码发送过于频繁，请稍后重试":                            "验证码发送过于频繁，请稍后重试",
+	"请求过于频繁，请稍后重试":                               "请求过于频繁，请稍后重试",
+	"图形验证码错误或已失效":                                "图形验证码错误或已失效",
 }
 
 type Body struct {
@@ -107,8 +115,18 @@ func ErrorMessage(err error) string {
 	return genericErrorMsg
 }
 
+// WriteError 以指定默认状态码返回安全错误体；未分类内部错误统一为 500。
+func WriteError(w http.ResponseWriter, err error, defaultStatus int) {
+	msg := ErrorMessage(err)
+	status := defaultStatus
+	if msg == genericErrorMsg {
+		status = http.StatusInternalServerError
+	}
+	httpx.WriteJson(w, status, Body{Code: -1, Msg: msg})
+}
+
 // serializedCodeErrorMessage 还原经 gRPC 传输的 xerr.CodeError 文本，
-// 仅接受已定义的业务码，防止未知错误伪装成业务提示。
+// 仅接受白名单文案或定义码对应的标准文案，防止未知错误伪装成业务提示。
 func serializedCodeErrorMessage(err error) (string, bool) {
 	msg := err.Error()
 	if strings.HasPrefix(msg, "rpc error: code = ") {
@@ -136,7 +154,13 @@ func serializedCodeErrorMessage(err error) (string, bool) {
 	if text == "" {
 		return "", false
 	}
-	return text, true
+	if msg, ok := allowedBusinessMessages[text]; ok {
+		return msg, true
+	}
+	if xerr.IsCodeErr(uint32(code)) && text == xerr.MapErrMsg(uint32(code)) {
+		return text, true
+	}
+	return "", false
 }
 
 // errorDetail 去掉 gRPC 状态包装，供业务错误白名单精确匹配。
