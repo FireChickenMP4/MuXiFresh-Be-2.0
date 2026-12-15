@@ -1,6 +1,7 @@
 package response
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net"
@@ -44,6 +45,9 @@ func TestResponseMasksInternalErrorDetails(t *testing.T) {
 		errors.New("mongo: connection refused at 10.0.0.1"),
 		errors.New("rpc error: code = Unknown desc = mongo: server selection timeout"),
 		&net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")},
+		// 未被分类的底层错误也必须默认返回通用文案。
+		errors.New("READONLY You can't write against a read only replica."),
+		hex.InvalidByteError('z'),
 	}
 	for _, err := range cases {
 		recorder := httptest.NewRecorder()
@@ -56,28 +60,33 @@ func TestResponseMasksInternalErrorDetails(t *testing.T) {
 		if body.Msg != genericErrorMsg {
 			t.Fatalf("expected generic error message for %v, got %q", err, body.Msg)
 		}
-		if strings.Contains(body.Msg, "mongo") || strings.Contains(body.Msg, "10.0.0.1") {
+		if strings.Contains(body.Msg, "mongo") || strings.Contains(body.Msg, "10.0.0.1") || strings.Contains(body.Msg, "READONLY") {
 			t.Fatalf("internal error details leaked: %q", body.Msg)
 		}
 	}
 }
 
-func TestResponsePreservesBusinessErrors(t *testing.T) {
-	cases := []error{
-		errors.New("verify code failed"),
-		errors.New("permission denied"),
-		errors.New("rpc error: code = Unknown desc = ErrCode:200002，ErrMsg:用户邮箱已经被注册"),
+func TestResponsePreservesExplicitBusinessErrors(t *testing.T) {
+	cases := []struct {
+		err  error
+		want string
+	}{
+		{errors.New("permission denied"), "permission denied"},
+		{errors.New("verify code failed"), "verify code failed"},
+		{errors.New("recruit setting version conflict"), "recruit setting version conflict"},
+		{errors.New("邮箱已被占用"), "邮箱已被占用"},
+		{errors.New("rpc error: code = Unknown desc = ErrCode:200002，ErrMsg:用户邮箱已经被注册"), "用户邮箱已经被注册"},
 	}
-	for _, err := range cases {
+	for _, tc := range cases {
 		recorder := httptest.NewRecorder()
-		Response(recorder, nil, err)
+		Response(recorder, nil, tc.err)
 
 		body := decodeBody(t, recorder)
 		if body.Code != -1 {
 			t.Fatalf("expected application error code -1, got %d", body.Code)
 		}
-		if body.Msg == genericErrorMsg {
-			t.Fatalf("business error should not be masked: %v", err)
+		if body.Msg != tc.want {
+			t.Fatalf("unexpected message for %v: got %q want %q", tc.err, body.Msg, tc.want)
 		}
 	}
 }
