@@ -80,6 +80,8 @@ var allowedBusinessMessages = map[string]string{
 	"认证服务繁忙，请稍后重试":                               "认证服务繁忙，请稍后重试",
 	"图形验证码错误或已失效":                                "图形验证码错误或已失效",
 	"密码长度不能超过72字节":                               "密码长度不能超过72字节",
+	"截止时间格式应为 YYYY-MM-DD HH:mm:ss":               "截止时间格式应为 YYYY-MM-DD HH:mm:ss",
+	"提交冲突，请重试":                                   "提交冲突，请重试",
 }
 
 type Body struct {

@@ -83,6 +83,8 @@ func TestResponsePreservesExplicitBusinessErrors(t *testing.T) {
 		{errors.New("invalid objectId"), "invalid objectId"},
 		{errors.New("the provided hex string is not a valid ObjectID"), "invalid objectId"},
 		{errors.New("email or password is wrong"), "email or password is wrong"},
+		{errors.New("截止时间格式应为 YYYY-MM-DD HH:mm:ss"), "截止时间格式应为 YYYY-MM-DD HH:mm:ss"},
+		{errors.New("提交冲突，请重试"), "提交冲突，请重试"},
 		{errors.New("rpc error: code = Unknown desc = ErrCode:200002，ErrMsg:用户邮箱已经被注册"), "用户邮箱已经被注册"},
 	}
 	for _, tc := range cases {
