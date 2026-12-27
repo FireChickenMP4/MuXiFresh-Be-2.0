@@ -149,6 +149,7 @@ func TestResponseAllowsNewAuthBusinessMessages(t *testing.T) {
 	}{
 		{xerr.NewErrCodeMsg(xerr.REUQEST_PARAM_ERROR, "密码长度不能超过72字节"), "密码长度不能超过72字节"},
 		{xerr.NewErrCodeMsg(xerr.SERVER_COMMON_ERROR, "验证服务繁忙，请稍后重试"), "验证服务繁忙，请稍后重试"},
+		{xerr.NewErrCodeMsg(xerr.SERVER_COMMON_ERROR, "认证服务繁忙，请稍后重试"), "认证服务繁忙，请稍后重试"},
 		{xerr.NewErrCode(xerr.EMAIL_REGISTERED_ERROR), "用户邮箱已经被注册"},
 	}
 	for _, tc := range cases {
