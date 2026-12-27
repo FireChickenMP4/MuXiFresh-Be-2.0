@@ -10,6 +10,8 @@ import (
 
 	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/rest/httpx"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 const successCode = http.StatusOK
@@ -72,7 +74,11 @@ var allowedBusinessMessages = map[string]string{
 	"邮件发送繁忙，请稍后重试":                               "邮件发送繁忙，请稍后重试",
 	"验证码发送过于频繁，请稍后重试":                            "验证码发送过于频繁，请稍后重试",
 	"请求过于频繁，请稍后重试":                               "请求过于频繁，请稍后重试",
+	"服务繁忙，请稍后重试":                                 "服务繁忙，请稍后重试",
+	"验证码请求过于频繁，请稍后重试":                            "验证码请求过于频繁，请稍后重试",
+	"验证服务繁忙，请稍后重试":                               "验证服务繁忙，请稍后重试",
 	"图形验证码错误或已失效":                                "图形验证码错误或已失效",
+	"密码长度不能超过72字节":                               "密码长度不能超过72字节",
 }
 
 type Body struct {
@@ -101,8 +107,12 @@ func ErrorMessage(err error) string {
 		return ""
 	}
 	var codeErr *xerr.CodeError
-	if errors.As(err, &codeErr) && codeErr.GetErrMsg() != "" {
-		return codeErr.GetErrMsg()
+	if errors.As(err, &codeErr) {
+		if msg, ok := publicCodeErrorMsg(codeErr.GetErrCode(), codeErr.GetErrMsg()); ok {
+			return msg
+		}
+		logx.Errorf("response internal code error: %v", err)
+		return genericErrorMsg
 	}
 	if msg, ok := serializedCodeErrorMessage(err); ok {
 		return msg
@@ -125,15 +135,25 @@ func WriteError(w http.ResponseWriter, err error, defaultStatus int) {
 	httpx.WriteJson(w, status, Body{Code: -1, Msg: msg})
 }
 
+// publicCodeErrorMsg 统一收口本地与跨 RPC 的 xerr.CodeError 文案：只允许白名单
+// 文案或错误码对应的标准文案，防止任意错误信息伪装成业务提示直接返回给前端。
+func publicCodeErrorMsg(code uint32, text string) (string, bool) {
+	if text == "" {
+		return "", false
+	}
+	if msg, ok := allowedBusinessMessages[text]; ok {
+		return msg, true
+	}
+	if xerr.IsCodeErr(code) && text == xerr.MapErrMsg(code) {
+		return text, true
+	}
+	return "", false
+}
+
 // serializedCodeErrorMessage 还原经 gRPC 传输的 xerr.CodeError 文本，
 // 仅接受白名单文案或定义码对应的标准文案，防止未知错误伪装成业务提示。
 func serializedCodeErrorMessage(err error) (string, bool) {
-	msg := err.Error()
-	if strings.HasPrefix(msg, "rpc error: code = ") {
-		if idx := strings.Index(msg, " desc = "); idx >= 0 {
-			msg = msg[idx+len(" desc = "):]
-		}
-	}
+	msg := errorDetail(err)
 	if !strings.HasPrefix(msg, "ErrCode:") {
 		return "", false
 	}
@@ -150,21 +170,21 @@ func serializedCodeErrorMessage(err error) (string, bool) {
 	if !xerr.IsCodeErr(uint32(code)) && uint32(code) != xerr.VERIFY_CODE_ERROR {
 		return "", false
 	}
-	text := rest[idx+len(marker):]
-	if text == "" {
-		return "", false
-	}
-	if msg, ok := allowedBusinessMessages[text]; ok {
-		return msg, true
-	}
-	if xerr.IsCodeErr(uint32(code)) && text == xerr.MapErrMsg(uint32(code)) {
-		return text, true
-	}
-	return "", false
+	return publicCodeErrorMsg(uint32(code), rest[idx+len(marker):])
 }
 
-// errorDetail 去掉 gRPC 状态包装，供业务错误白名单精确匹配。
+// errorDetail 优先通过 gRPC status 读取 Message（兼容上层 fmt.Errorf 包装），
+// 保留字符串前缀解析作为旧格式兼容分支。
 func errorDetail(err error) string {
+	// 直接取原生 gRPC status 的 Message，避免 status.FromError 对包装错误用
+	// err.Error() 覆盖原始 desc 导致业务文案丢失。
+	type grpcStatusError interface{ GRPCStatus() *status.Status }
+	var gsErr grpcStatusError
+	if errors.As(err, &gsErr) {
+		if st := gsErr.GRPCStatus(); st != nil && st.Code() != codes.OK {
+			return st.Message()
+		}
+	}
 	msg := err.Error()
 	if strings.HasPrefix(msg, "rpc error: code = ") {
 		if idx := strings.Index(msg, " desc = "); idx >= 0 {

@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,9 @@ import (
 	"testing"
 
 	"MuXiFresh-Be-2.0/common/xerr"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func decodeBody(t *testing.T, recorder *httptest.ResponseRecorder) Body {
@@ -126,5 +130,48 @@ func TestWriteErrorMapsStatusAndMessage(t *testing.T) {
 	}
 	if body := decodeBody(t, recorder); body.Msg != genericErrorMsg {
 		t.Fatalf("unexpected internal error message: %q", body.Msg)
+	}
+}
+
+func TestResponseRejectsUnlistedLocalCodeErrorMessage(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	Response(recorder, nil, xerr.NewErrCodeMsg(xerr.SERVER_COMMON_ERROR, "mongo connection refused"))
+	body := decodeBody(t, recorder)
+	if body.Msg != genericErrorMsg {
+		t.Fatalf("unlisted local CodeError message leaked: %q", body.Msg)
+	}
+}
+
+func TestResponseAllowsNewAuthBusinessMessages(t *testing.T) {
+	cases := []struct {
+		err  error
+		want string
+	}{
+		{xerr.NewErrCodeMsg(xerr.REUQEST_PARAM_ERROR, "密码长度不能超过72字节"), "密码长度不能超过72字节"},
+		{xerr.NewErrCodeMsg(xerr.SERVER_COMMON_ERROR, "验证服务繁忙，请稍后重试"), "验证服务繁忙，请稍后重试"},
+		{xerr.NewErrCode(xerr.EMAIL_REGISTERED_ERROR), "用户邮箱已经被注册"},
+	}
+	for _, tc := range cases {
+		recorder := httptest.NewRecorder()
+		Response(recorder, nil, tc.err)
+		if body := decodeBody(t, recorder); body.Msg != tc.want {
+			t.Fatalf("unexpected message for %v: got %q want %q", tc.err, body.Msg, tc.want)
+		}
+	}
+}
+
+func TestResponseHandlesWrappedGRPCStatusError(t *testing.T) {
+	wrapped := fmt.Errorf("call failed: %w", status.Error(codes.Unknown, "permission denied"))
+	recorder := httptest.NewRecorder()
+	Response(recorder, nil, wrapped)
+	if body := decodeBody(t, recorder); body.Msg != "permission denied" {
+		t.Fatalf("wrapped gRPC status should be unwrapped, got %q", body.Msg)
+	}
+
+	codeErr := fmt.Errorf("rpc failed: %w", status.Error(codes.Unknown, xerr.NewErrCodeMsg(xerr.SERVER_COMMON_ERROR, "密码长度不能超过72字节").Error()))
+	recorder = httptest.NewRecorder()
+	Response(recorder, nil, codeErr)
+	if body := decodeBody(t, recorder); body.Msg != "密码长度不能超过72字节" {
+		t.Fatalf("wrapped serialized CodeError should be preserved, got %q", body.Msg)
 	}
 }
