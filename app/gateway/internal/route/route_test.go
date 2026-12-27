@@ -39,6 +39,9 @@ func TestMatch(t *testing.T) {
 		{path: "/api/v2/schedule/create", upstream: "schedule", ok: true},
 		// Caddy's `*` is a raw prefix match, not a segment match.
 		{path: "/api/v2/formula", upstream: "form", ok: true},
+		// 已下线的 legacy test 入口不得再匹配任何 upstream。
+		{path: "/api/v2/user/test", upstream: "", ok: false},
+		{path: "/api/v2/user/test/result", upstream: "", ok: false},
 		// intro is deliberately not exposed.
 		{path: "/api/v2/intro", upstream: "", ok: false},
 		{path: "/api/v2", upstream: "", ok: false},

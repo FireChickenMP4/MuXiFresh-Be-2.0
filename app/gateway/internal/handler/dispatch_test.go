@@ -83,10 +83,12 @@ func TestDispatcherReturnsNotFoundForUnknownPrefix(t *testing.T) {
 
 	d := newDispatcher(t, []config.Upstream{u})
 
-	rec := httptest.NewRecorder()
-	d.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v2/intro", nil))
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusNotFound)
+	for _, path := range []string{"/api/v2/intro", "/api/v2/user/test", "/api/v2/user/test/result"} {
+		rec := httptest.NewRecorder()
+		d.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, path, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("%s status = %d, want %d", path, rec.Code, http.StatusNotFound)
+		}
 	}
 }
 
